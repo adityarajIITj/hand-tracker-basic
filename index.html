@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Futuristic Hand Graph</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: #030508;
+      font-family: ui-sans-serif, system-ui, sans-serif;
+    }
+    video {
+      position: fixed;
+      width: 100vw;
+      height: 100vh;
+      object-fit: cover;
+      z-index: 1;
+      transform: scaleX(-1);
+    }
+    canvas {
+      position: fixed;
+      top: 0;
+      left: 0;
+      z-index: 2;
+      pointer-events: none;
+    }
+    #hud {
+      position: fixed;
+      bottom: 16px;
+      left: 16px;
+      z-index: 3;
+      color: rgba(0, 255, 220, 0.45);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+
+<video id="video" autoplay playsinline muted></video>
+<canvas id="canvas"></canvas>
+<div id="hud" role="status">pinch to attract · open hand to release</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<script>
+(function () {
+  'use strict';
+
+  const hud = document.getElementById('hud');
+  if (typeof Hands === 'undefined' || typeof Camera === 'undefined') {
+    hud.textContent =
+      'MediaPipe failed to load — use npm start and open http://127.0.0.1:8080 (not file://)';
+    return;
+  }
+  if (!window.isSecureContext) {
+    hud.textContent = 'Camera needs HTTPS or http://localhost — run: npm start';
+    return;
+  }
+
+  const CFG = {
+    nodeCount: 72,
+    edgeCount: 140,
+    trailFade: 0.12,
+    springK: 0.018,
+    damping: 0.92,
+    repelK: 420,
+    repelRadius: 85,
+    pinchAttract: 0.055,
+    pinchDeadZone: 0.07,
+    pinchMaxZone: 0.22,
+    handSmooth: 0.28,
+    openPalmSpread: 0.085,
+    wallMargin: 4,
+    wallBounce: 0.35,
+  };
+
+  const video = document.getElementById('video');
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d', { alpha: true });
+
+  /** @type {{ x: number, y: number, vx: number, vy: number }[]} */
+  let nodes = [];
+  /** @type {{ i: number, j: number, rest: number }[]} */
+  let edges = [];
+
+  let cssW = window.innerWidth;
+  let cssH = window.innerHeight;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  let lastW = window.innerWidth;
+  let lastH = window.innerHeight;
+
+  function resize() {
+    const nw = window.innerWidth;
+    const nh = window.innerHeight;
+    const sx = nw / lastW;
+    const sy = nh / lastH;
+    lastW = nw;
+    lastH = nh;
+    cssW = nw;
+    cssH = nh;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.style.width = cssW + 'px';
+    canvas.style.height = cssH + 'px';
+    canvas.width = Math.floor(cssW * dpr);
+    canvas.height = Math.floor(cssH * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (nodes.length && (sx !== 1 || sy !== 1)) {
+      for (let i = 0; i < nodes.length; i++) {
+        nodes[i].x *= sx;
+        nodes[i].y *= sy;
+      }
+      for (let k = 0; k < edges.length; k++) {
+        const e = edges[k];
+        const a = nodes[e.i];
+        const b = nodes[e.j];
+        e.rest = Math.hypot(b.x - a.x, b.y - a.y) * 0.95;
+      }
+    }
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  const W = () => cssW;
+  const H = () => cssH;
+
+  function buildGraph() {
+    nodes = [];
+    edges = [];
+    const w = W();
+    const h = H();
+    for (let i = 0; i < CFG.nodeCount; i++) {
+      nodes.push({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        vx: 0,
+        vy: 0,
+      });
+    }
+    const seen = new Set();
+    for (let e = 0; e < CFG.edgeCount; e++) {
+      let i = Math.floor(Math.random() * nodes.length);
+      let j = Math.floor(Math.random() * nodes.length);
+      if (i === j) continue;
+      const key = i < j ? `${i},${j}` : `${j},${i}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const a = nodes[i];
+      const b = nodes[j];
+      const rest = Math.hypot(b.x - a.x, b.y - a.y) * (0.85 + Math.random() * 0.35);
+      edges.push({ i, j, rest });
+    }
+  }
+  buildGraph();
+
+  let handX = W() * 0.5;
+  let handY = H() * 0.5;
+  let handVis = 0;
+  let pinch01 = 0;
+  let openPalm01 = 0;
+
+  const hands = new Hands({
+    locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`,
+  });
+
+  hands.setOptions({
+    maxNumHands: 1,
+    modelComplexity: 1,
+    minDetectionConfidence: 0.65,
+    minTrackingConfidence: 0.55,
+  });
+
+  function landmarksToScreen(lm) {
+    return { x: (1 - lm.x) * W(), y: lm.y * H() };
+  }
+
+  hands.onResults((res) => {
+    if (!res.multiHandLandmarks || !res.multiHandLandmarks.length) {
+      handVis = Math.max(0, handVis - 0.08);
+      pinch01 *= 0.9;
+      openPalm01 *= 0.85;
+      return;
+    }
+    handVis = Math.min(1, handVis + 0.15);
+    const lm = res.multiHandLandmarks[0];
+    const tip = landmarksToScreen(lm[8]);
+    const th = landmarksToScreen(lm[4]);
+    const mx = (tip.x + th.x) * 0.5;
+    const my = (tip.y + th.y) * 0.5;
+    handX += (mx - handX) * CFG.handSmooth;
+    handY += (my - handY) * CFG.handSmooth;
+
+    // Normalized landmark space (0–1) — must match CFG pinch thresholds
+    const dx = lm[8].x - lm[4].x;
+    const dy = lm[8].y - lm[4].y;
+    const dist = Math.hypot(dx, dy);
+    let p = 0;
+    if (dist < CFG.pinchMaxZone) {
+      p = 1 - (dist - CFG.pinchDeadZone) / (CFG.pinchMaxZone - CFG.pinchDeadZone);
+      p = Math.max(0, Math.min(1, p));
+    }
+    pinch01 += (p - pinch01) * 0.35;
+
+    const wrist = landmarksToScreen(lm[0]);
+    const middleMcp = landmarksToScreen(lm[9]);
+    const palmSpan = Math.hypot(middleMcp.x - wrist.x, middleMcp.y - wrist.y);
+    const open = palmSpan > W() * CFG.openPalmSpread ? 1 : 0;
+    openPalm01 += (open - openPalm01) * 0.25;
+  });
+
+  function springForces() {
+    const w = W();
+    const h = H();
+    for (let k = 0; k < edges.length; k++) {
+      const e = edges[k];
+      const a = nodes[e.i];
+      const b = nodes[e.j];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len = Math.hypot(dx, dy) || 1e-6;
+      const stretch = len - e.rest;
+      const f = stretch * CFG.springK;
+      const nx = (dx / len) * f;
+      const ny = (dy / len) * f;
+      a.vx += nx;
+      a.vy += ny;
+      b.vx -= nx;
+      b.vy -= ny;
+    }
+  }
+
+  function repelForces() {
+    const n = nodes.length;
+    const r2 = CFG.repelRadius * CFG.repelRadius;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const a = nodes[i];
+        const b = nodes[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > r2 || d2 < 1e-6) continue;
+        const d = Math.sqrt(d2);
+        const inv = CFG.repelK / (d2 * d);
+        const fx = dx * inv;
+        const fy = dy * inv;
+        a.vx -= fx;
+        a.vy -= fy;
+        b.vx += fx;
+        b.vy += fy;
+      }
+    }
+  }
+
+  function handForces() {
+    const attract = pinch01 * (1 - openPalm01 * 0.85);
+    if (attract < 0.02 || handVis < 0.2) return;
+    const w = W();
+    const h = H();
+    const strength = CFG.pinchAttract * attract;
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      const dx = handX - n.x;
+      const dy = handY - n.y;
+      n.vx += dx * strength;
+      n.vy += dy * strength;
+    }
+    if (openPalm01 > 0.4) {
+      const push = 0.012 * openPalm01;
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i];
+        const dx = n.x - handX;
+        const dy = n.y - handY;
+        const d = Math.hypot(dx, dy) || 1;
+        const nx = dx / d;
+        const ny = dy / d;
+        n.vx += nx * push * (180 / (d + 40));
+        n.vy += ny * push * (180 / (d + 40));
+      }
+    }
+  }
+
+  function integrate() {
+    const w = W();
+    const h = H();
+    const m = CFG.wallMargin;
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      n.vx *= CFG.damping;
+      n.vy *= CFG.damping;
+      n.x += n.vx;
+      n.y += n.vy;
+      if (n.x < m) {
+        n.x = m;
+        n.vx *= -CFG.wallBounce;
+      } else if (n.x > w - m) {
+        n.x = w - m;
+        n.vx *= -CFG.wallBounce;
+      }
+      if (n.y < m) {
+        n.y = m;
+        n.vy *= -CFG.wallBounce;
+      } else if (n.y > h - m) {
+        n.y = h - m;
+        n.vy *= -CFG.wallBounce;
+      }
+    }
+  }
+
+  function draw() {
+    ctx.fillStyle = `rgba(3, 5, 10, ${CFG.trailFade})`;
+    ctx.fillRect(0, 0, W(), H());
+
+    for (let k = 0; k < edges.length; k++) {
+      const e = edges[k];
+      const a = nodes[e.i];
+      const b = nodes[e.j];
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      const stretch = Math.abs(len - e.rest) / (e.rest + 1);
+      const alpha = 0.12 + Math.min(0.55, stretch * 2);
+      const hue = 175 + stretch * 35;
+      ctx.strokeStyle = `hsla(${hue}, 85%, 58%, ${alpha})`;
+      ctx.lineWidth = 0.6 + stretch * 1.2;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      const g = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, 5);
+      g.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+      g.addColorStop(0.45, 'rgba(120, 240, 255, 0.35)');
+      g.addColorStop(1, 'rgba(0, 200, 220, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (handVis > 0.05) {
+      const pulse = 0.5 + pinch01 * 0.5;
+      const r = 14 + pinch01 * 22;
+      ctx.save();
+      ctx.globalAlpha = handVis * 0.95;
+      const ring = ctx.createRadialGradient(handX, handY, 0, handX, handY, r + 8);
+      ring.addColorStop(0, `rgba(255, 220, 80, ${0.15 * pulse})`);
+      ring.addColorStop(0.5, `rgba(255, 180, 40, ${0.08 * pulse})`);
+      ring.addColorStop(1, 'rgba(255, 200, 60, 0)');
+      ctx.fillStyle = ring;
+      ctx.beginPath();
+      ctx.arc(handX, handY, r + 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(255, 230, 120, ${0.4 + pinch01 * 0.45})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(handX, handY, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255, 255, 220, 0.9)';
+      ctx.beginPath();
+      ctx.arc(handX, handY, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function tick() {
+    springForces();
+    repelForces();
+    handForces();
+    integrate();
+    draw();
+    requestAnimationFrame(tick);
+  }
+
+  tick();
+
+  const cam = new Camera(video, {
+    onFrame: async () => {
+      await hands.send({ image: video });
+    },
+    width: 1280,
+    height: 720,
+  });
+  cam.start().catch(function (err) {
+    hud.textContent = 'Camera error: ' + (err && err.message ? err.message : String(err));
+  });
+})();
+</script>
+
+</body>
+</html>
