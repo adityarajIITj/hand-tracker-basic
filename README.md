@@ -104,8 +104,4 @@ http://127.0.0.1:8080
 Aditya  
   
 
----
 
-## ⭐ If you like this project
-
-Give it a star ⭐ on GitHub!
