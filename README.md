@@ -1,33 +1,33 @@
-# ✋ Real-Time Hand Tracking Interactive System
+# Real-Time Hand Tracking Interactive System
 
 An interactive, real-time hand tracking system built using computer vision and MediaPipe.  
 This project detects hand movements through a webcam and allows users to interact with a dynamic particle graph using gestures.
 
 ---
 
-## 🚀 Features
+## Features
 
-- 🔍 Real-time hand detection using MediaPipe
-- ✋ Finger landmark tracking (21 key points)
-- 🤏 Pinch gesture detection to attract particles
-- 🖐️ Open hand gesture to release particles
-- 🌐 Interactive particle graph simulation
-- ⚡ Smooth real-time rendering using HTML5 Canvas
+-  Real-time hand detection using MediaPipe
+-  Finger landmark tracking (21 key points)
+-  Pinch gesture detection to attract particles
+-  Open hand gesture to release particles
+-  Interactive particle graph simulation
+-  Smooth real-time rendering using HTML5 Canvas
 
 ---
 
-## 🧠 How It Works
+##  How It Works
 
 - The system uses **MediaPipe Hands** to detect hand landmarks from webcam input  
 - Pinch gesture is calculated based on distance between thumb and index finger  
 - Open palm detection is based on hand spread  
 - A physics-based particle system reacts to gestures:
-  - 🤏 Pinch → attracts nodes  
-  - 🖐️ Open hand → repels nodes  
+  -  Pinch → attracts nodes  
+  -  Open hand → repels nodes  
 
 ---
 
-## 🛠️ Technologies Used
+##  Technologies Used
 
 - HTML5, CSS3, JavaScript  
 - MediaPipe Hands  
@@ -36,7 +36,7 @@ This project detects hand movements through a webcam and allows users to interac
 
 ---
 
-## 📁 Project Structure
+##  Project Structure
 
 ```
 hand-tracking/
@@ -46,9 +46,9 @@ hand-tracking/
 
 ---
 
-## ▶️ How to Run
+##  How to Run
 
-> ⚠️ IMPORTANT: Camera requires secure context (localhost)
+>  IMPORTANT: Camera requires secure context (localhost)
 
 ### Step 1: Clone the repository
 ```bash
@@ -66,15 +66,15 @@ http://127.0.0.1:8080
 
 ---
 
-## 🎮 Controls
+##  Controls
 
-- 🤏 Pinch (thumb + index close) → Attract particles  
-- 🖐️ Open hand → Repel particles  
-- ✋ Move hand → Control interaction area  
+ Pinch (thumb + index close) → Attract particles  
+ Open hand → Repel particles  
+ Move hand → Control interaction area  
 
 ---
 
-## 💡 Applications
+##  Applications
 
 - Gesture-based user interfaces  
 - Touchless control systems  
@@ -84,13 +84,13 @@ http://127.0.0.1:8080
 
 ---
 
-## 📸 Demo
+##  Demo
 
 > Add screenshots or GIF here (recommended for better impact)
 
 ---
 
-## 📌 Future Improvements
+##  Future Improvements
 
 - Multi-hand tracking  
 - Gesture classification (custom gestures)  
@@ -99,10 +99,10 @@ http://127.0.0.1:8080
 
 ---
 
-## 👨‍💻 Author
+##  Author
 
 Aditya  
-First-year AI & Data Science Student  
+  
 
 ---
 
